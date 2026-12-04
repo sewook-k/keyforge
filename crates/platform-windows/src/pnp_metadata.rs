@@ -279,15 +279,10 @@ fn last_error_code() -> u32 {
 }
 
 fn utf16_units(bytes: &[u8]) -> Option<Vec<u16>> {
-    if !bytes.len().is_multiple_of(2) {
+    let (units, []) = bytes.as_chunks::<2>() else {
         return None;
-    }
-    Some(
-        bytes
-            .chunks_exact(2)
-            .map(|unit| u16::from_le_bytes([unit[0], unit[1]]))
-            .collect(),
-    )
+    };
+    Some(units.iter().map(|&unit| u16::from_le_bytes(unit)).collect())
 }
 
 fn decode_utf16_z(units: &[u16]) -> Option<String> {
