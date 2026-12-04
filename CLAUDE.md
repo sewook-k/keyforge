@@ -16,7 +16,9 @@ This repo is tracked by the Gortex daemon (`gortex track` done; check with `gort
 - Read one symbol rather than its file: `read`. Callers, callees, and cross-crate links (UI → `bridge.ts` → Tauri command → `AppService` → engine): `relations` or `trace`.
 - Before editing: `change(operation:"impact")`. After editing: `change(operation:"detect")`, then `change(operation:"tests")` on the changed symbols to pick focused `cargo test -p` / Vitest filters instead of running everything.
 
-`docs/*.md` (by heading) and `scripts/regression.ps1` are indexed too; search them the same way. Native tools remain fine for small JSON config such as `tauri.conf.json` and package manifests. If Gortex tools are missing or report `repo_not_tracked`, say so once and fall back to native tools.
+`docs/*.md` (by heading) and `scripts/regression.ps1` are indexed too; search them the same way. Native tools remain fine for small JSON config such as `tauri.conf.json` and package manifests. If Gortex MCP tools are missing (e.g. the session started before tracking; restart to load them), use the CLI form `gortex call search --arg operation=symbols --arg query=<name>`, not `gortex search`. If it reports `repo_not_tracked`, say so once and fall back to native tools.
+
+Gortex contract checks list `TAURI_ENV_PLATFORM` / `TAURI_ENV_DEBUG` (`apps/ui/vite.config.ts`) as orphan consumers. Expected: the Tauri CLI injects them, so ignore.
 
 ## Development commands
 
