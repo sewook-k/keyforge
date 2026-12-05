@@ -57,10 +57,11 @@ KeyForge 0.1.19 intentionally focuses on stable global key and mouse remapping.
 - Notifications are shown in the in-app toast and activity feed. Windows Action
   Center delivery is not connected yet.
 - `launchAtLogin` is an explicit opt-in current-user Windows `Run` registration;
-  it needs no administrator rights. Windows can delay or disable startup apps,
-  and a portable EXE moved to a different path must be registered again by
-  turning the setting off and on. KeyForge does not rewrite this registration
-  while it is starting up.
+  it needs no administrator rights. Windows can delay or disable startup apps.
+  While the setting is on, each KeyForge start points the `Run` value at the
+  running EXE, so a moved or newer (differently named) portable build takes
+  over after it is opened once; the Task Manager enable/disable choice
+  (`StartupApproved`) is left untouched.
 - With `closeToTray` enabled, the window close button hides the main window and
   keeps the mapping hook alive. Use `KeyForge 종료` from the tray menu for a
   normal full exit. A forced process kill cannot run held-output cleanup.

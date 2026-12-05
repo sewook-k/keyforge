@@ -8,6 +8,18 @@ KeyForge is a clean-room, Windows-first global keyboard/mouse remapper. Rust own
 
 The default emergency stop is `Ctrl+Alt+Pause`.
 
+## Code navigation (token budget)
+
+This repo is tracked by the Gortex daemon (`gortex track` done; check with `gortex daemon status`). Navigate Rust and TypeScript source through the Gortex graph tools instead of reading whole files with Read/Grep/Glob or `cat`/`rg`:
+
+- Find a symbol, file, or behavior: `explore(operation:"localize")`, or `search(operation:"symbols", query:"AppService")`.
+- Read one symbol rather than its file: `read`. Callers, callees, and cross-crate links (UI → `bridge.ts` → Tauri command → `AppService` → engine): `relations` or `trace`.
+- Before editing: `change(operation:"impact")`. After editing: `change(operation:"detect")`, then `change(operation:"tests")` on the changed symbols to pick focused `cargo test -p` / Vitest filters instead of running everything.
+
+`docs/*.md` (by heading) and `scripts/regression.ps1` are indexed too; search them the same way. Native tools remain fine for small JSON config such as `tauri.conf.json` and package manifests. If Gortex MCP tools are missing (e.g. the session started before tracking; restart to load them), use the CLI form `gortex call search --arg operation=symbols --arg query=<name>`, not `gortex search`. If it reports `repo_not_tracked`, say so once and fall back to native tools.
+
+Gortex contract checks list `TAURI_ENV_PLATFORM` / `TAURI_ENV_DEBUG` (`apps/ui/vite.config.ts`) as orphan consumers. Expected: the Tauri CLI injects them, so ignore.
+
 ## Development commands
 
 Run all commands from this `keyforge/` directory using PowerShell on Windows.
@@ -36,7 +48,9 @@ Rust quality gates: `cargo fmt --all -- --check` and `cargo clippy --workspace -
 
 Tauri dev expects Vite at exactly `http://localhost:1420`. Use Cargo and npm (from the repo root) only — do not substitute Bun, Yarn, or pnpm; both lockfiles are committed.
 
-Keep the version (`0.1.14` or its successor) synchronized across the Cargo workspace, root/UI package manifests, and `src-tauri/tauri.conf.json` — `scripts/regression.ps1` enforces this.
+`crates/platform-windows` has `#[cfg(not(windows))]` stubs, so the workspace builds and the platform-independent tests run on macOS/Linux; hook, injection and registry behavior, plus the `.ps1` regression scripts, need Windows.
+
+Keep the version synchronized across the Cargo workspace, root/UI package manifests, and `src-tauri/tauri.conf.json` — `scripts/regression.ps1` enforces this.
 
 ## Architecture & data flow
 

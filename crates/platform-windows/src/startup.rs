@@ -35,6 +35,14 @@ pub fn set_launch_at_login(enabled: bool) -> Result<(), LaunchAtLoginError> {
     imp::set_enabled(enabled)
 }
 
+/// Points an existing opt-in registration at the running executable, so a
+/// moved or renamed (versioned portable) EXE keeps starting at login. Returns
+/// whether the `Run` value changed. `StartupApproved` is left untouched so a
+/// Task Manager "Disabled" choice survives.
+pub fn refresh_launch_at_login_command() -> Result<bool, LaunchAtLoginError> {
+    imp::refresh_command()
+}
+
 /// Restores a snapshot created by [`snapshot_launch_at_login`].
 pub fn restore_launch_at_login(
     registration: &LaunchAtLoginRegistration,
@@ -103,6 +111,15 @@ mod imp {
         } else {
             set_enabled_for_value_names(VALUE_NAME, VALUE_NAME, false, None)
         }
+    }
+
+    pub(super) fn refresh_command() -> Result<bool, LaunchAtLoginError> {
+        let command = command_for_current_executable()?;
+        if read_string_value(RUN_KEY, VALUE_NAME)?.as_deref() == Some(command.as_str()) {
+            return Ok(false);
+        }
+        write_string_value(RUN_KEY, VALUE_NAME, &command)?;
+        Ok(true)
     }
 
     pub(super) fn restore(
@@ -472,6 +489,10 @@ mod imp {
     }
 
     pub(super) fn set_enabled(_: bool) -> Result<(), LaunchAtLoginError> {
+        Err(LaunchAtLoginError::Unsupported)
+    }
+
+    pub(super) fn refresh_command() -> Result<bool, LaunchAtLoginError> {
         Err(LaunchAtLoginError::Unsupported)
     }
 

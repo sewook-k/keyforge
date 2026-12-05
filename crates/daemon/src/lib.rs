@@ -6,8 +6,8 @@ use keyforge_config::{
 use keyforge_engine::{CompileError, CompiledRules};
 use keyforge_platform_windows::{
     DeviceInventoryError, HookService, LaunchAtLoginError, LaunchAtLoginRegistration,
-    list_connected_keyboards, restore_launch_at_login, set_launch_at_login,
-    snapshot_launch_at_login,
+    list_connected_keyboards, refresh_launch_at_login_command, restore_launch_at_login,
+    set_launch_at_login, snapshot_launch_at_login,
 };
 pub use keyforge_platform_windows::{
     KeyCaptureDrain, KeyCaptureSession, KeyboardDeviceInfo, record_window_system_key,
@@ -79,6 +79,7 @@ trait LaunchAtLoginRegistrar: Send + Sync {
     fn snapshot(&self) -> Result<LaunchAtLoginRegistration, LaunchAtLoginError>;
     fn set_enabled(&self, enabled: bool) -> Result<(), LaunchAtLoginError>;
     fn restore(&self, registration: &LaunchAtLoginRegistration) -> Result<(), LaunchAtLoginError>;
+    fn refresh_command(&self) -> Result<bool, LaunchAtLoginError>;
 }
 
 struct WindowsLaunchAtLoginRegistrar;
@@ -94,6 +95,10 @@ impl LaunchAtLoginRegistrar for WindowsLaunchAtLoginRegistrar {
 
     fn restore(&self, registration: &LaunchAtLoginRegistration) -> Result<(), LaunchAtLoginError> {
         restore_launch_at_login(registration)
+    }
+
+    fn refresh_command(&self) -> Result<bool, LaunchAtLoginError> {
+        refresh_launch_at_login_command()
     }
 }
 
@@ -149,7 +154,7 @@ impl AppService {
         } else {
             (None, Some("input hooks disabled for this service".into()))
         };
-        Ok(Self {
+        let service = Self {
             repository,
             settings: RwLock::new(settings),
             hook: Mutex::new(hook),
@@ -158,7 +163,39 @@ impl AppService {
             active_profile_count: AtomicUsize::new(active_profile_count),
             operation: Mutex::new(()),
             launch_at_login,
-        })
+        };
+        if service.launch_at_login_enabled() {
+            service.refresh_launch_at_login();
+        }
+        Ok(service)
+    }
+
+    /// Fail-open: a stale or unwritable registration must not stop startup.
+    fn refresh_launch_at_login(&self) {
+        let result = match self.launch_at_login.refresh_command() {
+            Ok(false) => return,
+            Ok(true) => ActionResult::success(
+                "refresh_launch_at_login",
+                "Windows 시작 프로그램 경로를 현재 KeyForge 실행 파일로 갱신했습니다",
+                None,
+            ),
+            Err(error) => ActionResult {
+                action_id: uuid::Uuid::new_v4(),
+                action_type: "refresh_launch_at_login".into(),
+                status: ActionStatus::Warning,
+                message: "Windows 시작 프로그램 경로를 갱신하지 못했습니다".into(),
+                revision: None,
+                timestamp: chrono::Utc::now(),
+                recovery: Some(Recovery {
+                    attempted: true,
+                    succeeded: Some(false),
+                    message: Some(error.to_string()),
+                    actions: vec![RecoveryAction::Retry],
+                }),
+                details: None,
+            },
+        };
+        self.push_activity(result);
     }
 
     pub fn bootstrap(&self) -> Bootstrap {
@@ -620,6 +657,7 @@ mod tests {
         registration: Mutex<LaunchAtLoginRegistration>,
         fail_set: AtomicBool,
         set_calls: AtomicUsize,
+        refresh_calls: AtomicUsize,
     }
 
     impl FakeLaunchAtLoginRegistrar {
@@ -631,6 +669,7 @@ mod tests {
                 }),
                 fail_set: AtomicBool::new(false),
                 set_calls: AtomicUsize::new(0),
+                refresh_calls: AtomicUsize::new(0),
             }
         }
 
@@ -661,6 +700,17 @@ mod tests {
         ) -> Result<(), LaunchAtLoginError> {
             *self.registration.lock() = registration.clone();
             Ok(())
+        }
+
+        fn refresh_command(&self) -> Result<bool, LaunchAtLoginError> {
+            self.refresh_calls.fetch_add(1, Ordering::SeqCst);
+            let mut registration = self.registration.lock();
+            let current = Some("\"fake-keyforge.exe\"".to_owned());
+            if registration.command == current {
+                return Ok(false);
+            }
+            registration.command = current;
+            Ok(true)
         }
     }
 
@@ -752,6 +802,51 @@ mod tests {
             Some("\"fake-keyforge.exe\"")
         );
         assert_eq!(registrar.set_calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn startup_repoints_an_enabled_registration_at_the_running_executable() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let first = service_with_registrar(
+            path.clone(),
+            Arc::new(FakeLaunchAtLoginRegistrar::new(None)),
+        );
+        let initial = first.bootstrap();
+        let mut draft = initial.settings.clone();
+        draft.preferences.launch_at_login = true;
+        first
+            .save_and_apply(draft, initial.settings.revision)
+            .unwrap();
+        drop(first);
+
+        // The EXE was moved or replaced by a newer, differently named portable build.
+        let registrar = Arc::new(FakeLaunchAtLoginRegistrar::new(Some(
+            "\"C:\\Downloads\\KeyForge_0.1.18_portable.exe\"",
+        )));
+        let service = service_with_registrar(path, registrar.clone());
+
+        assert_eq!(
+            registrar.registration().command.as_deref(),
+            Some("\"fake-keyforge.exe\"")
+        );
+        assert_eq!(
+            service.bootstrap().activity[0].action_type,
+            "refresh_launch_at_login"
+        );
+    }
+
+    #[test]
+    fn startup_leaves_registration_alone_when_launch_at_login_is_off() {
+        let dir = tempdir().unwrap();
+        let registrar = Arc::new(FakeLaunchAtLoginRegistrar::new(Some("\"other.exe\"")));
+        service_with_registrar(dir.path().join("settings.json"), registrar.clone());
+
+        assert_eq!(registrar.refresh_calls.load(Ordering::SeqCst), 0);
+        assert_eq!(
+            registrar.registration().command.as_deref(),
+            Some("\"other.exe\"")
+        );
     }
 
     #[test]

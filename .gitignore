@@ -6,3 +6,5 @@
 .idea/
 .vscode/
 .gjc/
+# Built installers and portable builds
+output/
